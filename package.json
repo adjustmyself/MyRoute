@@ -1,0 +1,12 @@
+{
+  "name": "myroute",
+  "version": "1.0.0",
+  "description": "網路路由管理工具",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0"
+  }
+}

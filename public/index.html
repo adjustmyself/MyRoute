@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MyRoute — 網路路由管理</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif; background: #0f1923; color: #e0e0e0; min-height: 100vh; }
+  .container { max-width: 900px; margin: 0 auto; padding: 24px; }
+  h1 { text-align: center; margin-bottom: 8px; color: #4fc3f7; font-size: 1.6rem; }
+  .subtitle { text-align: center; color: #78909c; margin-bottom: 28px; font-size: 0.9rem; }
+  .card { background: #1a2733; border-radius: 10px; padding: 20px; margin-bottom: 20px; border: 1px solid #263544; }
+  .card h2 { font-size: 1.1rem; color: #4fc3f7; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+  .card h2 .icon { font-size: 1.3rem; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #263544; font-size: 0.88rem; }
+  th { color: #78909c; font-weight: 600; }
+  td { color: #cfd8dc; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 0.78rem; font-weight: 600; }
+  .badge-ext { background: #1b5e20; color: #a5d6a7; }
+  .badge-int { background: #0d47a1; color: #90caf9; }
+  .badge-none { background: #37474f; color: #90a4ae; }
+  select { background: #0f1923; color: #e0e0e0; border: 1px solid #37474f; border-radius: 6px; padding: 6px 10px; font-size: 0.88rem; width: 100%; }
+  select:focus { outline: none; border-color: #4fc3f7; }
+  .row { display: flex; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
+  .row .field { flex: 1; }
+  .row .field label { display: block; font-size: 0.82rem; color: #78909c; margin-bottom: 4px; }
+  input[type="text"] { background: #0f1923; color: #e0e0e0; border: 1px solid #37474f; border-radius: 6px; padding: 7px 10px; font-size: 0.88rem; width: 100%; }
+  input[type="text"]:focus { outline: none; border-color: #4fc3f7; }
+  .btn { padding: 8px 18px; border: none; border-radius: 6px; font-size: 0.88rem; font-weight: 600; cursor: pointer; transition: background 0.2s, transform 0.1s; }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary { background: #0288d1; color: #fff; }
+  .btn-primary:hover { background: #039be5; }
+  .btn-danger { background: #c62828; color: #fff; }
+  .btn-danger:hover { background: #e53935; }
+  .btn-success { background: #2e7d32; color: #fff; }
+  .btn-success:hover { background: #388e3c; }
+  .btn-secondary { background: #37474f; color: #cfd8dc; }
+  .btn-secondary:hover { background: #455a64; }
+  .btn-sm { padding: 4px 12px; font-size: 0.8rem; }
+  .actions { display: flex; gap: 10px; margin-top: 6px; }
+  .range-list { list-style: none; }
+  .range-list li { display: flex; justify-content: space-between; align-items: center; padding: 7px 12px; background: #0f1923; border-radius: 6px; margin-bottom: 6px; font-family: 'Consolas', monospace; font-size: 0.9rem; }
+  .log { background: #0a1017; border-radius: 6px; padding: 12px; font-family: 'Consolas', monospace; font-size: 0.8rem; max-height: 300px; overflow-y: auto; white-space: pre-wrap; color: #78909c; border: 1px solid #1a2733; }
+  .log .ok { color: #66bb6a; }
+  .log .err { color: #ef5350; }
+  .status-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding: 10px 16px; background: #1a2733; border-radius: 8px; border: 1px solid #263544; }
+  .status-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 8px; }
+  .status-dot.green { background: #66bb6a; }
+  .status-dot.yellow { background: #ffa726; }
+  .status-dot.red { background: #ef5350; }
+  .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid #37474f; border-top-color: #4fc3f7; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: middle; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hidden { display: none; }
+  .toast { position: fixed; top: 20px; right: 20px; padding: 12px 20px; border-radius: 8px; font-size: 0.88rem; font-weight: 600; z-index: 1000; animation: fadeIn 0.3s; }
+  .toast-ok { background: #1b5e20; color: #a5d6a7; }
+  .toast-err { background: #b71c1c; color: #ef9a9a; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>MyRoute</h1>
+  <p class="subtitle">網路路由管理工具 — 輕鬆管理內外網路由</p>
+
+  <div class="status-bar">
+    <span id="statusText"><span class="status-dot yellow"></span>載入中...</span>
+    <button class="btn btn-secondary btn-sm" onclick="refreshAll()">重新偵測</button>
+  </div>
+
+  <!-- 網路介面 -->
+  <div class="card">
+    <h2><span class="icon">&#x1F5A7;</span> 網路介面</h2>
+    <table>
+      <thead><tr><th>介面名稱</th><th>IP 位址</th><th>閘道</th><th>角色</th></tr></thead>
+      <tbody id="ifaceTable"></tbody>
+    </table>
+    <div class="row" style="margin-top:14px;">
+      <div class="field">
+        <label>外網介面（預設路由 / USB）</label>
+        <select id="selExternal"></select>
+      </div>
+      <div class="field">
+        <label>內網介面（乙太網路 / 網路線）</label>
+        <select id="selInternal"></select>
+      </div>
+    </div>
+  </div>
+
+  <!-- 內網 IP 範圍 -->
+  <div class="card">
+    <h2><span class="icon">&#x1F4CB;</span> 內網 IP 範圍</h2>
+    <div class="row">
+      <div class="field" style="flex:3;">
+        <label>CIDR 格式（例如 192.168.1.0/24）</label>
+        <input type="text" id="inputRange" placeholder="192.168.1.0/24" onkeydown="if(event.key==='Enter')addRange()">
+      </div>
+      <div><button class="btn btn-primary" onclick="addRange()">新增</button></div>
+      <div><button class="btn btn-secondary" onclick="addAllPrivate()">一鍵新增所有內網範圍</button></div>
+    </div>
+    <ul class="range-list" id="rangeList"></ul>
+    <p id="noRanges" style="color:#546e7a;font-size:0.85rem;">尚未新增任何內網 IP 範圍</p>
+  </div>
+
+  <!-- 內網 DNS 伺服器 -->
+  <div class="card">
+    <h2><span class="icon">&#x1F50D;</span> 內網 DNS 伺服器</h2>
+    <div class="row">
+      <div class="field" style="flex:3;">
+        <label>DNS 伺服器 IP（套用路由時會設定到內網介面）</label>
+        <input type="text" id="inputDns" placeholder="192.168.1.1" onkeydown="if(event.key==='Enter')addDnsServer()">
+      </div>
+      <div><button class="btn btn-primary" onclick="addDnsServer()">新增</button></div>
+    </div>
+    <ul class="range-list" id="dnsList"></ul>
+    <p id="noDns" style="color:#546e7a;font-size:0.85rem;">尚未設定內網 DNS（選填，不設定則不更改 DNS）</p>
+  </div>
+
+  <!-- 操作 -->
+  <div class="card">
+    <h2><span class="icon">&#x26A1;</span> 路由操作</h2>
+    <div class="actions">
+      <button class="btn btn-success" id="btnApply" onclick="applyRoutes()">套用路由</button>
+      <button class="btn btn-danger" id="btnClear" onclick="clearRoutes()">清除路由</button>
+      <button class="btn btn-secondary" onclick="viewRoutes()">檢視路由表</button>
+    </div>
+  </div>
+
+  <!-- 日誌 -->
+  <div class="card">
+    <h2><span class="icon">&#x1F4DD;</span> 執行日誌</h2>
+    <div class="log" id="logArea">等待操作...</div>
+  </div>
+</div>
+
+<script>
+let interfaces = [];
+let config = { externalInterface: null, internalInterface: null, internalRanges: [], internalDnsServers: [] };
+
+// --- Toast ---
+function toast(msg, ok = true) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + (ok ? 'toast-ok' : 'toast-err');
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+// --- Log ---
+function log(text, type = '') {
+  const area = document.getElementById('logArea');
+  const span = document.createElement('span');
+  span.className = type;
+  span.textContent = text + '\n';
+  area.appendChild(span);
+  area.scrollTop = area.scrollHeight;
+}
+
+function clearLog() {
+  document.getElementById('logArea').innerHTML = '';
+}
+
+// --- API helpers ---
+async function api(url, opts) {
+  const res = await fetch(url, opts);
+  return res.json();
+}
+
+// --- Load interfaces ---
+async function loadInterfaces() {
+  try {
+    const data = await api('/api/interfaces');
+    if (!Array.isArray(data)) {
+      toast('無法取得網路介面: ' + (data.error || '未知錯誤'), false);
+      return;
+    }
+    interfaces = data;
+    renderInterfaces();
+  } catch (e) {
+    toast('無法取得網路介面: ' + e.message, false);
+  }
+}
+
+function renderInterfaces() {
+  const tbody = document.getElementById('ifaceTable');
+  const selExt = document.getElementById('selExternal');
+  const selInt = document.getElementById('selInternal');
+  tbody.innerHTML = '';
+  selExt.innerHTML = '<option value="">-- 選擇 --</option>';
+  selInt.innerHTML = '<option value="">-- 選擇 --</option>';
+
+  interfaces.forEach((iface, i) => {
+    // Table row
+    let role = '<span class="badge badge-none">未指定</span>';
+    if (config.externalInterface && config.externalInterface.index === iface.index)
+      role = '<span class="badge badge-ext">外網</span>';
+    if (config.internalInterface && config.internalInterface.index === iface.index)
+      role = '<span class="badge badge-int">內網</span>';
+
+    tbody.innerHTML += `<tr>
+      <td>${iface.name}</td>
+      <td>${iface.ip || '-'}</td>
+      <td>${iface.gateway || '-'}</td>
+      <td>${role}</td>
+    </tr>`;
+
+    // Selects
+    const label = `${iface.name} (${iface.ip || '?'}) [GW: ${iface.gateway || '無'}]`;
+    selExt.innerHTML += `<option value="${i}">${label}</option>`;
+    selInt.innerHTML += `<option value="${i}">${label}</option>`;
+  });
+
+  // Restore selection
+  if (config.externalInterface) {
+    const idx = interfaces.findIndex(i => i.index === config.externalInterface.index);
+    if (idx >= 0) selExt.value = idx;
+  }
+  if (config.internalInterface) {
+    const idx = interfaces.findIndex(i => i.index === config.internalInterface.index);
+    if (idx >= 0) selInt.value = idx;
+  }
+
+  // Listen for changes
+  selExt.onchange = selInt.onchange = saveSelection;
+}
+
+function saveSelection() {
+  const ei = document.getElementById('selExternal').value;
+  const ii = document.getElementById('selInternal').value;
+  config.externalInterface = ei !== '' ? interfaces[parseInt(ei)] : null;
+  config.internalInterface = ii !== '' ? interfaces[parseInt(ii)] : null;
+  renderInterfaces();
+  persistConfig();
+}
+
+// --- Ranges ---
+function renderRanges() {
+  const list = document.getElementById('rangeList');
+  const noMsg = document.getElementById('noRanges');
+  list.innerHTML = '';
+  if (config.internalRanges.length === 0) {
+    noMsg.classList.remove('hidden');
+    return;
+  }
+  noMsg.classList.add('hidden');
+  config.internalRanges.forEach((r, i) => {
+    list.innerHTML += `<li><span>${r}</span><button class="btn btn-danger btn-sm" onclick="removeRange(${i})">刪除</button></li>`;
+  });
+}
+
+function addRange() {
+  const input = document.getElementById('inputRange');
+  const val = input.value.trim();
+  if (!val) return;
+  // Basic CIDR validation
+  if (!/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\/\d{1,2}$/.test(val)) {
+    toast('格式錯誤，請使用 CIDR 格式（例如 192.168.1.0/24）', false);
+    return;
+  }
+  if (config.internalRanges.includes(val)) {
+    toast('此範圍已存在', false);
+    return;
+  }
+  config.internalRanges.push(val);
+  input.value = '';
+  renderRanges();
+  persistConfig();
+}
+
+function removeRange(idx) {
+  config.internalRanges.splice(idx, 1);
+  renderRanges();
+  persistConfig();
+}
+
+function addAllPrivate() {
+  const privateRanges = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
+  let added = 0;
+  for (const r of privateRanges) {
+    if (!config.internalRanges.includes(r)) {
+      config.internalRanges.push(r);
+      added++;
+    }
+  }
+  if (added > 0) {
+    renderRanges();
+    persistConfig();
+    toast(`已新增 ${added} 個內網範圍`);
+  } else {
+    toast('所有內網範圍已存在', false);
+  }
+}
+
+// --- DNS Servers ---
+function renderDnsServers() {
+  const list = document.getElementById('dnsList');
+  const noMsg = document.getElementById('noDns');
+  list.innerHTML = '';
+  if (!config.internalDnsServers || config.internalDnsServers.length === 0) {
+    noMsg.classList.remove('hidden');
+    return;
+  }
+  noMsg.classList.add('hidden');
+  config.internalDnsServers.forEach((d, i) => {
+    list.innerHTML += `<li><span>${d}</span><button class="btn btn-danger btn-sm" onclick="removeDnsServer(${i})">刪除</button></li>`;
+  });
+}
+
+function addDnsServer() {
+  const input = document.getElementById('inputDns');
+  const val = input.value.trim();
+  if (!val) return;
+  if (!/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(val)) {
+    toast('格式錯誤，請輸入有效的 IP 位址', false);
+    return;
+  }
+  if (config.internalDnsServers.includes(val)) {
+    toast('此 DNS 已存在', false);
+    return;
+  }
+  config.internalDnsServers.push(val);
+  input.value = '';
+  renderDnsServers();
+  persistConfig();
+}
+
+function removeDnsServer(idx) {
+  config.internalDnsServers.splice(idx, 1);
+  renderDnsServers();
+  persistConfig();
+}
+
+// --- Config persistence ---
+async function loadConfig() {
+  try {
+    config = await api('/api/config');
+    if (!config.internalRanges) config.internalRanges = [];
+    if (!config.internalDnsServers) config.internalDnsServers = [];
+    if (!config.routeStatus) config.routeStatus = 'ready';
+  } catch { /* use defaults */ }
+}
+
+async function persistConfig() {
+  await api('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(config),
+  });
+}
+
+// --- Route operations ---
+async function applyRoutes() {
+  if (!config.externalInterface || !config.internalInterface) {
+    toast('請先選擇外網和內網介面', false);
+    return;
+  }
+  if (config.internalRanges.length === 0) {
+    toast('請至少新增一個內網 IP 範圍', false);
+    return;
+  }
+
+  clearLog();
+  log('[套用路由] 開始...', 'ok');
+  const btn = document.getElementById('btnApply');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>套用中...';
+
+  try {
+    const data = await api('/api/apply', { method: 'POST' });
+    if (data.error) {
+      log('錯誤: ' + data.error, 'err');
+      toast(data.error, false);
+    } else {
+      data.results.forEach(r => {
+        log(`> ${r.cmd}`, r.status === 'ok' ? 'ok' : 'err');
+        if (r.output) log(`  ${r.output}`, r.status === 'ok' ? 'ok' : 'err');
+      });
+      toast('路由已套用');
+      updateStatus('applied');
+    }
+  } catch (e) {
+    log('發生錯誤: ' + e.message, 'err');
+    toast('套用失敗', false);
+  }
+
+  btn.disabled = false;
+  btn.textContent = '套用路由';
+}
+
+async function clearRoutes() {
+  clearLog();
+  log('[清除路由] 開始...', 'ok');
+  const btn = document.getElementById('btnClear');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>清除中...';
+
+  try {
+    const data = await api('/api/clear', { method: 'POST' });
+    if (data.error) {
+      log('錯誤: ' + data.error, 'err');
+      toast(data.error, false);
+    } else {
+      data.results.forEach(r => {
+        log(`> ${r.cmd}`, r.status === 'ok' ? 'ok' : 'err');
+        if (r.output) log(`  ${r.output}`, r.status === 'ok' ? 'ok' : 'err');
+      });
+      toast('路由已清除');
+      updateStatus('cleared');
+    }
+  } catch (e) {
+    log('發生錯誤: ' + e.message, 'err');
+    toast('清除失敗', false);
+  }
+
+  btn.disabled = false;
+  btn.textContent = '清除路由';
+}
+
+async function viewRoutes() {
+  clearLog();
+  log('[路由表] 載入中...', 'ok');
+  try {
+    const data = await api('/api/routes');
+    if (data.error) {
+      log('錯誤: ' + data.error, 'err');
+    } else {
+      log(data.output);
+    }
+  } catch (e) {
+    log('發生錯誤: ' + e.message, 'err');
+  }
+}
+
+function updateStatus(state) {
+  const el = document.getElementById('statusText');
+  if (state === 'applied') {
+    el.innerHTML = '<span class="status-dot green"></span>路由已套用';
+  } else if (state === 'cleared') {
+    el.innerHTML = '<span class="status-dot yellow"></span>路由已清除（使用系統預設）';
+  } else if (state === 'ready') {
+    el.innerHTML = '<span class="status-dot yellow"></span>就緒 — 尚未套用路由';
+  } else {
+    el.innerHTML = '<span class="status-dot red"></span>錯誤';
+  }
+}
+
+// --- Init ---
+async function refreshAll() {
+  await loadConfig();
+  await loadInterfaces();
+  renderRanges();
+  renderDnsServers();
+  updateStatus(config.routeStatus || 'ready');
+}
+
+refreshAll();
+</script>
+</body>
+</html>
