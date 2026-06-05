@@ -117,6 +117,30 @@
     <p id="noDns" style="color:#546e7a;font-size:0.85rem;">尚未設定內網 DNS（選填，不設定則不更改 DNS）</p>
   </div>
 
+  <!-- 內網 DNS Domain（NRPT） -->
+  <div class="card">
+    <h2><span class="icon">&#x1F4DA;</span> 內網 DNS Domain（NRPT）</h2>
+    <p style="color:#78909c;font-size:0.82rem;margin-bottom:10px;">
+      將特定 domain 的 DNS 查詢導向指定的內網 DNS 伺服器（不影響其他流量）。例如 <code style="color:#90caf9;">corp.example.com</code> → <code style="color:#90caf9;">10.0.0.1</code>
+    </p>
+    <div class="row">
+      <div class="field" style="flex:3;">
+        <label>Domain（自動補上 . 做為子網域比對）</label>
+        <input type="text" id="inputDomain" placeholder="corp.example.com">
+      </div>
+      <div class="field" style="flex:2;">
+        <label>DNS 伺服器 IP（多個用逗號分隔）</label>
+        <input type="text" id="inputDomainDns" placeholder="10.0.0.1, 10.0.0.2" onkeydown="if(event.key==='Enter')addDomain()">
+      </div>
+      <div><button class="btn btn-primary" onclick="addDomain()">新增</button></div>
+    </div>
+    <ul class="range-list" id="domainList"></ul>
+    <p id="noDomains" style="color:#546e7a;font-size:0.85rem;">尚未設定 Domain DNS 規則（選填）</p>
+    <p style="color:#546e7a;font-size:0.78rem;margin-top:8px;">
+      ⚠ 注意：瀏覽器的「安全 DNS / DoH」會繞過此規則。如未生效，請至瀏覽器設定關閉 Secure DNS。
+    </p>
+  </div>
+
   <!-- 操作 -->
   <div class="card">
     <h2><span class="icon">&#x26A1;</span> 路由操作</h2>
@@ -136,7 +160,7 @@
 
 <script>
 let interfaces = [];
-let config = { externalInterface: null, internalInterface: null, internalRanges: [], internalDnsServers: [] };
+let config = { externalInterface: null, internalInterface: null, internalRanges: [], internalDnsServers: [], internalDomains: [] };
 
 // --- Toast ---
 function toast(msg, ok = true) {
@@ -331,12 +355,71 @@ function removeDnsServer(idx) {
   persistConfig();
 }
 
+// --- Domains (NRPT) ---
+function renderDomains() {
+  const list = document.getElementById('domainList');
+  const noMsg = document.getElementById('noDomains');
+  list.innerHTML = '';
+  if (!config.internalDomains || config.internalDomains.length === 0) {
+    noMsg.classList.remove('hidden');
+    return;
+  }
+  noMsg.classList.add('hidden');
+  config.internalDomains.forEach((d, i) => {
+    const servers = (d.dnsServers || []).join(', ');
+    list.innerHTML += `<li><span>${d.namespace} <span style="color:#78909c;">→</span> ${servers}</span><button class="btn btn-danger btn-sm" onclick="removeDomain(${i})">刪除</button></li>`;
+  });
+}
+
+function addDomain() {
+  const inputNs = document.getElementById('inputDomain');
+  const inputDns = document.getElementById('inputDomainDns');
+  let ns = inputNs.value.trim().toLowerCase();
+  const dnsRaw = inputDns.value.trim();
+  if (!ns || !dnsRaw) {
+    toast('請輸入 Domain 與 DNS 伺服器', false);
+    return;
+  }
+  // Strip protocol/path, normalize leading dot
+  ns = ns.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  if (!ns) { toast('Domain 格式錯誤', false); return; }
+  if (!/^\.?[a-z0-9.-]+\.[a-z]{2,}$/.test(ns)) {
+    toast('Domain 格式錯誤', false);
+    return;
+  }
+  if (!ns.startsWith('.')) ns = '.' + ns;
+
+  const dnsServers = dnsRaw.split(/[,\s]+/).filter(Boolean);
+  for (const d of dnsServers) {
+    if (!/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(d)) {
+      toast('DNS IP 格式錯誤: ' + d, false);
+      return;
+    }
+  }
+  if (config.internalDomains.some(x => x.namespace === ns)) {
+    toast('此 Domain 已存在', false);
+    return;
+  }
+  config.internalDomains.push({ namespace: ns, dnsServers });
+  inputNs.value = '';
+  inputDns.value = '';
+  renderDomains();
+  persistConfig();
+}
+
+function removeDomain(idx) {
+  config.internalDomains.splice(idx, 1);
+  renderDomains();
+  persistConfig();
+}
+
 // --- Config persistence ---
 async function loadConfig() {
   try {
     config = await api('/api/config');
     if (!config.internalRanges) config.internalRanges = [];
     if (!config.internalDnsServers) config.internalDnsServers = [];
+    if (!config.internalDomains) config.internalDomains = [];
     if (!config.routeStatus) config.routeStatus = 'ready';
   } catch { /* use defaults */ }
 }
@@ -451,6 +534,7 @@ async function refreshAll() {
   await loadInterfaces();
   renderRanges();
   renderDnsServers();
+  renderDomains();
   updateStatus(config.routeStatus || 'ready');
 }
 

@@ -39,6 +39,17 @@ function cidrToMask(cidr) {
   ].join('.');
 }
 
+function normalizeNamespace(ns) {
+  if (!ns) return '';
+  let s = String(ns).trim().toLowerCase();
+  // Strip protocol/path if user pasted a URL
+  s = s.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  if (!s) return '';
+  // NRPT subdomain match requires leading dot
+  if (!s.startsWith('.')) s = '.' + s;
+  return s;
+}
+
 function parseCIDR(range) {
   const [ip, cidr] = range.split('/');
   return { destination: ip, mask: cidrToMask(cidr || '32') };
@@ -178,6 +189,27 @@ app.post('/api/apply', async (req, res) => {
       }
     }
 
+    // Add NRPT rules for per-domain DNS routing
+    if (config.internalDomains && config.internalDomains.length > 0) {
+      for (const d of config.internalDomains) {
+        const ns = normalizeNamespace(d.namespace);
+        const servers = (d.dnsServers || []).map(s => `"${s}"`).join(',');
+        if (!ns || !servers) continue;
+        // Remove existing rules for same namespace first to avoid duplicates
+        const psScript = `
+$ErrorActionPreference = 'Stop'
+Get-DnsClientNrptRule | Where-Object { $_.Namespace -eq '${ns}' } | Remove-DnsClientNrptRule -Force -ErrorAction SilentlyContinue
+Add-DnsClientNrptRule -Namespace '${ns}' -NameServers ${servers}
+`;
+        try {
+          await runPowerShell(psScript);
+          results.push({ cmd: `[NRPT] ${ns} -> ${(d.dnsServers || []).join(', ')}`, status: 'ok', output: '' });
+        } catch (e) {
+          results.push({ cmd: `[NRPT] ${ns}`, status: 'error', output: e.message });
+        }
+      }
+    }
+
     // Save route status
     config.routeStatus = 'applied';
     saveConfig(config);
@@ -222,11 +254,54 @@ app.post('/api/clear', async (req, res) => {
       }
     }
 
+    // Remove NRPT rules added for our domains
+    if (config.internalDomains && config.internalDomains.length > 0) {
+      for (const d of config.internalDomains) {
+        const ns = normalizeNamespace(d.namespace);
+        if (!ns) continue;
+        const psScript = `
+$ErrorActionPreference = 'Stop'
+Get-DnsClientNrptRule | Where-Object { $_.Namespace -eq '${ns}' } | Remove-DnsClientNrptRule -Force
+`;
+        try {
+          await runPowerShell(psScript);
+          results.push({ cmd: `[NRPT] 移除 ${ns}`, status: 'ok', output: '' });
+        } catch (e) {
+          results.push({ cmd: `[NRPT] 移除 ${ns}`, status: 'error', output: e.message });
+        }
+      }
+    }
+
     // Save route status
     config.routeStatus = 'cleared';
     saveConfig(config);
 
     res.json({ ok: true, results });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Show current NRPT rules
+app.get('/api/nrpt', async (req, res) => {
+  try {
+    const psScript = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Get-DnsClientNrptRule | ForEach-Object {
+  $ns = if ($_.Namespace) { ($_.Namespace -join ';') } else { '' }
+  $servers = if ($_.NameServers) { ($_.NameServers -join ',') } else { '' }
+  Write-Output "$ns|$servers"
+}
+`;
+    const stdout = await runPowerShell(psScript);
+    const rules = [];
+    for (const line of stdout.trim().split('\n')) {
+      const t = line.trim();
+      if (!t) continue;
+      const [namespace, servers] = t.split('|');
+      rules.push({ namespace: namespace || '', dnsServers: (servers || '').split(',').filter(Boolean) });
+    }
+    res.json(rules);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
